@@ -4255,9 +4255,12 @@ void Cmd_Model( )
 	Option_Studio( g_model[g_nummodels] );
 	
 	int depth = 0;
+	// declared outside the loop: "flexfile" sets vtafile and the "flex" lines after it read it, so it has
+	// to survive between tokens (inside the loop it only did by luck of the stack layout under MSVC)
+	char FAC[256], vtafile[256];
+	vtafile[0] = 0;
 	while (1)
 	{
-		char FAC[256], vtafile[256];
 		if (depth > 0)
 		{
 			if(!GetToken(true)) 
