@@ -257,7 +257,7 @@ bool ComparePositionFuzzy( const Vector &p1, const Vector &p2, float &flError )
 //-----------------------------------------------------------------------------
 bool CompareNormalFuzzy( const Vector &n1, const Vector &n2, float &flError )
 { 
-	static float flEpsilon = cos( DEG2RAD( NORMAL_EPSILON ) );
+	static float flEpsilon = cos( (double)DEG2RAD( NORMAL_EPSILON ) );
 
 	Vector v1, v2;
 	v1 = n1;
@@ -274,7 +274,7 @@ bool CompareNormalFuzzy( const Vector &n1, const Vector &n2, float &flError )
 //-----------------------------------------------------------------------------
 bool CompareTangentSFuzzy( const Vector4D &n1, const Vector4D &n2, float &flError )
 { 
-	static float flEpsilon = cos( DEG2RAD( TANGENT_EPSILON ) );
+	static float flEpsilon = cos( (double)DEG2RAD( TANGENT_EPSILON ) );
 
 	Vector4D v1, v2;
 	v1 = n1;
@@ -1533,6 +1533,205 @@ static void LoadModelLODSource( s_model_t *pSrcModel )
 	}
 	
 	GetLODSources( lods, pSrcModel );
+}
+
+//-----------------------------------------------------------------------------
+// $maxverts: split models that have too many vertices
+//-----------------------------------------------------------------------------
+
+int g_maxVertexLimit = MAXSTUDIOVERTS;
+int g_maxVertexClamp = MAXSTUDIOVERTS;
+
+// Makes a source from the faces of pOrig that start at (nMesh, nFace), taking as
+// many as fit in nMaxVerts vertices, and moves (nMesh, nFace) past them. Vertices
+// on the cut are copied whole, so normals and tangents still match across it.
+static s_source_t *SplitSource( const s_source_t *pOrig, int nMaxVerts, int &nMesh, int &nFace )
+{
+	s_source_t *pPart = (s_source_t *)kalloc( 1, sizeof( s_source_t ) );
+	*pPart = *pOrig;
+
+	// $staticprop edits the skeleton of each source in place, so it can't be shared
+	for (int i = 0; i < MAXSTUDIOANIMFRAMES; i++)
+	{
+		if (pOrig->rawanim[i])
+		{
+			pPart->rawanim[i] = (s_bone_t *)kalloc( pOrig->numbones, sizeof( s_bone_t ) );
+			memcpy( pPart->rawanim[i], pOrig->rawanim[i], pOrig->numbones * sizeof( s_bone_t ) );
+		}
+	}
+
+	pPart->nummeshes = 0;
+	memset( pPart->mesh, 0, sizeof( pPart->mesh ) );
+
+	CUtlVector<int> vertToPart;		// pOrig vertex -> part vertex
+	CUtlVector<int> verts;			// part vertex -> pOrig vertex
+	CUtlVector<s_face_t> faces;
+	vertToPart.AddMultipleToTail( pOrig->numvertices );
+	for (int i = 0; i < pOrig->numvertices; i++)
+	{
+		vertToPart[i] = -1;
+	}
+
+	bool bFull = false;
+	while (nMesh < pOrig->nummeshes && !bFull)
+	{
+		int nMaterial = pOrig->meshindex[nMesh];
+		const s_mesh_t &origMesh = pOrig->mesh[nMaterial];
+		s_mesh_t &partMesh = pPart->mesh[nMaterial];
+		partMesh.vertexoffset = verts.Count();
+		partMesh.faceoffset = faces.Count();
+
+		for ( ; nFace < origMesh.numfaces; nFace++)
+		{
+			const s_face_t &origFace = pOrig->face[origMesh.faceoffset + nFace];
+			int corner[3] = { (int)origFace.a, (int)origFace.b, (int)origFace.c };
+
+			int nNew = 0;
+			for (int i = 0; i < 3; i++)
+			{
+				corner[i] += origMesh.vertexoffset;
+				nNew += (vertToPart[corner[i]] == -1);
+			}
+			if (verts.Count() + nNew > nMaxVerts)
+			{
+				bFull = true;
+				break;
+			}
+
+			for (int i = 0; i < 3; i++)
+			{
+				if (vertToPart[corner[i]] == -1)
+				{
+					vertToPart[corner[i]] = verts.AddToTail( corner[i] );
+				}
+				corner[i] = vertToPart[corner[i]] - partMesh.vertexoffset;
+			}
+			s_face_t face;
+			face.a = corner[0];
+			face.b = corner[1];
+			face.c = corner[2];
+			faces.AddToTail( face );
+		}
+
+		partMesh.numvertices = verts.Count() - partMesh.vertexoffset;
+		partMesh.numfaces = faces.Count() - partMesh.faceoffset;
+		if (partMesh.numfaces)
+		{
+			pPart->meshindex[pPart->nummeshes++] = nMaterial;
+		}
+		if (!bFull)
+		{
+			nMesh++;
+			nFace = 0;
+		}
+	}
+
+	pPart->numvertices = verts.Count();
+	pPart->vertex = (s_vertexinfo_t *)kalloc( verts.Count(), sizeof( s_vertexinfo_t ) );
+	pPart->localBoneweight = (s_boneweight_t *)kalloc( verts.Count(), sizeof( s_boneweight_t ) );
+	for (int i = 0; i < verts.Count(); i++)
+	{
+		pPart->vertex[i] = pOrig->vertex[verts[i]];
+		pPart->localBoneweight[i] = pOrig->localBoneweight[verts[i]];
+	}
+	pPart->numfaces = faces.Count();
+	pPart->face = (s_face_t *)kalloc( faces.Count(), sizeof( s_face_t ) );
+	memcpy( pPart->face, faces.Base(), faces.Count() * sizeof( s_face_t ) );
+
+	return pPart;
+}
+
+// Why a model can't be split without changing how it behaves, or NULL.
+static const char *ReasonNotToSplit( const s_bodypart_t &bodypart, const s_model_t *pModel )
+{
+	// the added parts are always visible, a body group's choices are not
+	if (bodypart.nummodels > 1)
+	{
+		return "it is one of several choices in a $bodygroup";
+	}
+	if (pModel->numeyeballs)
+	{
+		return "it has eyeballs";
+	}
+	for (int i = 0; i < g_numflexkeys; i++)
+	{
+		if (g_model[g_flexkey[i].imodel] == pModel)
+		{
+			return "it has flexes";
+		}
+	}
+	for (int i = 0; i < g_ScriptLODs.Count(); i++)
+	{
+		bool bFound;
+		if (GetModelLODSource( pModel->filename, g_ScriptLODs[i], &bFound ))
+		{
+			return "a $lod replaces it";
+		}
+	}
+	return NULL;
+}
+
+void SplitLargeModels( void )
+{
+	int nOrigBodyParts = g_numbodyparts;
+	for (int i = 0; i < nOrigBodyParts; i++)
+	{
+		for (int j = 0; j < g_bodypart[i].nummodels; j++)
+		{
+			s_model_t *pModel = g_bodypart[i].pmodel[j];
+			s_source_t *pOrig = pModel->source;
+			if (!pOrig || pOrig->numvertices <= g_maxVertexLimit || pOrig->numvertices <= g_maxVertexClamp)
+				continue;
+
+			const char *pReason = ReasonNotToSplit( g_bodypart[i], pModel );
+			if (pReason)
+			{
+				MdlError( "model \"%s\" has %d vertices, which is over the $maxverts limit of %d, and can't be split because %s\n",
+					pModel->filename, pOrig->numvertices, g_maxVertexLimit, pReason );
+			}
+
+			// The first part takes the place of the original. The others get a body
+			// part each at the end, so the QC's own body groups keep their numbers.
+			// pOrig stays as it is: animations and collision may use it as well.
+			int nMesh = 0, nFace = 0, nParts = 0;
+			while (nMesh < pOrig->nummeshes)
+			{
+				if (g_numsources >= MAXSTUDIOSEQUENCES)
+				{
+					MdlError( "Too many sources (max %d) after splitting \"%s\" for $maxverts\n", MAXSTUDIOSEQUENCES, pModel->filename );
+				}
+				s_source_t *pPart = SplitSource( pOrig, g_maxVertexClamp, nMesh, nFace );
+				g_source[g_numsources++] = pPart;
+
+				if (nParts++ == 0)
+				{
+					pModel->source = pPart;
+					continue;
+				}
+
+				if (g_numbodyparts >= MAXSTUDIOBODYPARTS || g_nummodels >= MAXSTUDIOMODELS)
+				{
+					MdlError( "Too many models (max %d) after splitting \"%s\" for $maxverts, use a higher limit\n", MAXSTUDIOMODELS, pModel->filename );
+				}
+				s_model_t *pNewModel = (s_model_t *)kalloc( 1, sizeof( s_model_t ) );
+				*pNewModel = *pModel;
+				pNewModel->source = pPart;
+				g_model[g_nummodels++] = pNewModel;
+
+				s_bodypart_t &prev = g_bodypart[g_numbodyparts - 1];
+				s_bodypart_t &added = g_bodypart[g_numbodyparts++];
+				Q_snprintf( added.name, sizeof( added.name ), "%.100s_part%d", g_bodypart[i].name, nParts );
+				added.base = prev.base * prev.nummodels;
+				added.nummodels = 1;
+				added.pmodel[0] = pNewModel;
+			}
+
+			if (!g_quiet)
+			{
+				printf( "$maxverts: split \"%s\" (%d vertices) into %d models\n", pModel->filename, pOrig->numvertices, nParts );
+			}
+		}
+	}
 }
 
 void LoadLODSources( void )

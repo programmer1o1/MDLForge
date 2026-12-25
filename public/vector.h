@@ -30,10 +30,7 @@
 #include <stdlib.h>
 
 // For MMX intrinsics
-#include <emmintrin.h>
-#ifdef _LINUX
-#include <xmmintrin.h>
-#endif
+#include "mathlib/sse_compat.h"
 
 #include "tier0/dbg.h"
 #include "vector2d.h"
@@ -234,8 +231,10 @@ public:
 	// Initialization
 	void Init(short ix = 0, short iy = 0, short iz = 0, short iw = 0 );
 
+#if !defined( PLATFORM_ARM )
 	__m64 &AsM64() { return *(__m64*)&x; }
 	const __m64 &AsM64() const { return *(const __m64*)&x; } 
+#endif
 
 	// Setter
 	void Set( const ShortVector& vOther );

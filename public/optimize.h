@@ -42,7 +42,7 @@ struct Vertex_t
 	unsigned char boneWeightIndex[MAX_NUM_BONES_PER_VERT];
 	unsigned char numBones;
 
-	short origMeshVertID;
+	unsigned short origMeshVertID;
 
 	// for sw skinned verts, these are indices into the global list of bones
 	// for hw skinned verts, these are hardware bone indices

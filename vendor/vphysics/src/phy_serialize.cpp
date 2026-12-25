@@ -200,6 +200,43 @@ void SetInternalNodeBounds( IVPCompactLedgeNode &node, const IVPCompactLedgeNode
 	node.pad = 0;
 }
 
+// How far a point on the surface can be from the mass center, measured along
+// the plane of its own triangle, in 1/250ths of `radius` rounded up. A spinning
+// solid's surface moves along its normal at up to this lever arm times the
+// spin rate; 0 claims that spinning never moves the surface, so contacts are
+// found late and ragdolls jump. Matches all 126 solids checked in .phy files
+// from Valve's compilers.
+uint8_t SurfaceDeviation( const CPhysCollide_Impl &c, double radius )
+{
+	double lever2 = 0.0;
+	for ( const CPhysConvex_Impl *cv : c.convexes )
+	{
+		for ( size_t t = 0; t + 2 < cv->triangles.size(); t += 3 )
+		{
+			double v[3][3];
+			for ( int i = 0; i < 3; ++i )
+				for ( int k = 0; k < 3; ++k )
+					v[i][k] = (double) cv->points[ cv->triangles[ t + i ] ][k] - c.massCenter[k];
+			double a[3], b[3];
+			for ( int k = 0; k < 3; ++k )
+			{
+				a[k] = v[1][k] - v[0][k];
+				b[k] = v[2][k] - v[0][k];
+			}
+			const double n[3] = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+			const double n2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+			if ( n2 <= 0.0 )
+				continue;
+			const double h = v[0][0] * n[0] + v[0][1] * n[1] + v[0][2] * n[2];
+			for ( const auto &p : v )
+				lever2 = std::max( lever2, p[0] * p[0] + p[1] * p[1] + p[2] * p[2] - h * h / n2 );
+		}
+	}
+	if ( radius <= 0.0 )
+		return 0;
+	return static_cast<uint8_t>( std::min( std::ceil( 250.0 * std::sqrt( lever2 ) / radius ), 250.0 ) );
+}
+
 } // namespace
 
 int32_t ComputeCollideSize( const CPhysCollide_Impl *c )
@@ -274,36 +311,17 @@ int32_t SerializeCollide( uint8_t *dst, const CPhysCollide_Impl *c )
 		c->massCenter.y * kInchesToMeters,
 		c->massCenter.z * kInchesToMeters,
 		surface->massCenter[0], surface->massCenter[1], surface->massCenter[2] );
-	// Principal moments of inertia per unit mass. Each convex's own
-	// inertia diagonal is computed via tetrahedral integration in
-	// CPhysConvex_Impl; aggregate across convexes weighted by volume,
-	// then convert from inch² to meter² and apply the Source→IVP axis
-	// swap (diagonal entries for Y and Z swap under the (x,-z,y)
-	// rotation; X stays put).
+	// Rotation inertia per unit mass, from inch² to meter². The Y and Z
+	// entries swap under the (x,-z,y) axis remap; X stays put.
 	//
 	// Without real values here — e.g., with isotropic unit inertia —
 	// Source's constraint solver misbehaves: ragdolls sink through the
 	// floor, respond to forces as if they have orders-of-magnitude too
 	// much angular resistance, and fall noticeably slowly.
-	float accIxx = 0.0f, accIyy = 0.0f, accIzz = 0.0f;
-	float totalV = 0.0f;
-	for ( const auto *cv : c->convexes )
-	{
-		accIxx += cv->inertiaDiag.x * cv->volume;
-		accIyy += cv->inertiaDiag.y * cv->volume;
-		accIzz += cv->inertiaDiag.z * cv->volume;
-		totalV += cv->volume;
-	}
-	if ( totalV > 1e-6f )
-	{
-		accIxx /= totalV;
-		accIyy /= totalV;
-		accIzz /= totalV;
-	}
 	const float inchSqToMeterSq = kInchesToMeters * kInchesToMeters;
-	surface->rotationInertia[0] = accIxx * inchSqToMeterSq;
-	surface->rotationInertia[1] = accIzz * inchSqToMeterSq;  // Source Z → IVP Y
-	surface->rotationInertia[2] = accIyy * inchSqToMeterSq;  // Source Y → IVP Z
+	surface->rotationInertia[0] = c->inertia.x * inchSqToMeterSq;
+	surface->rotationInertia[1] = c->inertia.z * inchSqToMeterSq;  // Source Z → IVP Y
+	surface->rotationInertia[2] = c->inertia.y * inchSqToMeterSq;  // Source Y → IVP Z
 	// Upper limit radius = max distance (in meters) from mass center to
 	// any hull vertex.
 	float r2maxInches = 0.0f;
@@ -318,7 +336,8 @@ int32_t SerializeCollide( uint8_t *dst, const CPhysCollide_Impl *c )
 		}
 	}
 	surface->upperLimitRadius       = std::sqrt( r2maxInches ) * kInchesToMeters;
-	surface->maxDeviationAndByteSize = PackMaxDevAndByteSize( 0, static_cast<uint32_t>( ivpSurfaceBytes ) );
+	surface->maxDeviationAndByteSize = PackMaxDevAndByteSize(
+		SurfaceDeviation( *c, std::sqrt( r2maxInches ) ), static_cast<uint32_t>( ivpSurfaceBytes ) );
 	surface->offsetLedgetreeRoot    = static_cast<int32_t>( ledgetreeBase );  // root is the first node
 	surface->unused[0] = 0;
 	surface->unused[1] = 0;

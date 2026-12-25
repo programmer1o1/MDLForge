@@ -1117,8 +1117,7 @@ void MatrixBuildRotationAboutAxis( const Vector &vAxisOfRot, float angleDegrees,
 	float fCos;
 
 	radians = angleDegrees * ( M_PI / 180.0 );
-	fSin = sin( radians );
-	fCos = cos( radians );
+	SinCos( radians, &fSin, &fCos );
 
 	axisXSquared = vAxisOfRot[0] * vAxisOfRot[0];
 	axisYSquared = vAxisOfRot[1] * vAxisOfRot[1];
@@ -1629,10 +1628,10 @@ void QuaternionSlerpNoAlign( const Quaternion &p, const Quaternion &q, float t, 
 
 	if ((1.0f + cosom) > 0.000001f) {
 		if ((1.0f - cosom) > 0.000001f) {
-			omega = acos( cosom );
-			sinom = sin( omega );
-			sclp = sin( (1.0f - t)*omega) / sinom;
-			sclq = sin( t*omega ) / sinom;
+			omega = acos( (double)cosom );
+			sinom = sin( (double)omega );
+			sclp = (float)sin( (double)( (1.0f - t)*omega ) ) / sinom;
+			sclq = (float)sin( (double)( t*omega ) ) / sinom;
 		}
 		else {
 			// TODO: add short circuit for cosom == 1.0f?
@@ -1679,7 +1678,7 @@ float QuaternionAngleDiff( const Quaternion &p, const Quaternion &q )
 	// Note if the quaternion is slightly non-normalized the square root below may be more than 1,
 	// the value is clamped to one otherwise it may result in asin() returning an undefined result.
 	float sinang = MIN( 1.0f, sqrt( diff.x * diff.x + diff.y * diff.y + diff.z * diff.z ) );
-	float angle = RAD2DEG( 2 * asin( sinang ) );
+	float angle = RAD2DEG( 2 * (float)asin( (double)sinang ) );
 	return angle;
 #else
 	Quaternion q2;
@@ -1692,7 +1691,7 @@ float QuaternionAngleDiff( const Quaternion &p, const Quaternion &q )
 	{
 		if ( cosom < 1.0f )
 		{
-			float omega = 2 * fabs( acos( cosom ) );
+			float omega = 2 * fabs( (float)acos( (double)cosom ) );
 			return RAD2DEG( omega );
 		}
 		return 0.0f;
@@ -1780,7 +1779,7 @@ void QuaternionScale( const Quaternion &p, float t, Quaternion &q )
 	float sinom = sqrt( DotProduct( &p.x, &p.x ) );
 	sinom = min( sinom, 1.f );
 
-	float sinsom = sin( asin( sinom ) * t );
+	float sinsom = sin( (double)( (float)asin( (double)sinom ) * t ) );
 
 	t = sinsom / (sinom + FLT_EPSILON);
 	VectorScale( &p.x, t, &q.x );
@@ -1984,7 +1983,7 @@ void QuaternionAngles( const Quaternion &q, QAngle &angles )
 //-----------------------------------------------------------------------------
 void QuaternionAxisAngle( const Quaternion &q, Vector &axis, float &angle )
 {
-	angle = RAD2DEG(2 * acos(q.w));
+	angle = RAD2DEG(2 * (float)acos( (double)q.w ));
 	if ( angle > 180 )
 	{
 		angle -= 360;
@@ -3369,7 +3368,7 @@ void MathLib_Init( float gamma, float texGamma, float brightness, int overbright
 	{
 		s_bSSEEnabled = true;
 
-#ifndef PLATFORM_WINDOWS_PC64
+#if !defined( PLATFORM_WINDOWS_PC64 ) && !defined( PLATFORM_ARM )
 		// These are not yet available.
 		// Select the SSE specific routines if available
 		pfVectorNormalize = _VectorNormalize;

@@ -3314,7 +3314,7 @@ void Option_Weightlist( s_weightlist_t *pweightlist )
 			i = pweightlist->numbones++;
 			if (i >= MAXWEIGHTSPERLIST)
 			{
-				TokenError("Too many bones (%d) in weightlist '%s'\n", i, pweightlist->name );
+				TokenError("Too many bones in weightlist '%s', max %d\n", pweightlist->name, MAXWEIGHTSPERLIST );
 			}
 			strcpyn( pweightlist->bonename[i], token );
 			GetToken( false );
@@ -3417,7 +3417,7 @@ void Option_Eyeball( s_model_t *pmodel )
 
 	// Z angle offset
 	GetToken (false);
-	eyeball->zoffset = tan( DEG2RAD( verify_atof (token) ) );
+	eyeball->zoffset = tan( (double)DEG2RAD( verify_atof (token) ) );
 
 	// iris material
 	GetToken (false);
@@ -4762,6 +4762,9 @@ void Cmd_TextureGroup( )
 	if (!GetToken(false)) 
 		return;
 
+	if (g_numtexturegroups >= MAXTEXTUREGROUPS)
+		TokenError( "Too many $texturegroup commands, max %d\n", MAXTEXTUREGROUPS );
+
 	if (g_numskinref == 0)
 		g_numskinref = g_numtextures;
 
@@ -4794,6 +4797,10 @@ void Cmd_TextureGroup( )
 		}
 		else if (depth == 2)
 		{
+			if (group >= MAXTEXTURELAYERS)
+				TokenError( "Too many skins in $texturegroup, max %d\n", MAXTEXTURELAYERS );
+			if (index >= MAXSTUDIOSKINS)
+				TokenError( "Too many materials in a $texturegroup skin, max %d\n", MAXSTUDIOSKINS );
 			i = use_texture_as_material( lookup_texture( token, sizeof( token ) ) );
 			g_texturegroup[g_numtexturegroups][group][index] = i;
 			if (group != 0)
@@ -5886,15 +5893,25 @@ void Cmd_ForceRealign( )
 
 void Cmd_LimitRotation( )
 {
+	if (g_numlimitrotation >= ARRAYSIZE( g_limitrotation ))
+	{
+		TokenError( "too many $limitrotation commands (max %d)\n", (int)ARRAYSIZE( g_limitrotation ) );
+	}
+	s_limitrotation_t &limit = g_limitrotation[g_numlimitrotation];
+
 	// bone name
 	GetToken (false);
-	strcpyn( g_limitrotation[g_numlimitrotation].name, token );
+	strcpyn( limit.name, token );
 
 	while (TokenAvailable())
 	{
 		// sequence name
 		GetToken (false);
-		strcpyn( g_limitrotation[g_numlimitrotation].sequencename[g_limitrotation[g_numlimitrotation].numseq++], token );
+		if (limit.numseq >= ARRAYSIZE( limit.sequencename ))
+		{
+			TokenError( "too many sequences in $limitrotation \"%s\" (max %d)\n", limit.name, (int)ARRAYSIZE( limit.sequencename ) );
+		}
+		limit.sequencename[limit.numseq++] = strdup( token );
 	}
 
 	g_numlimitrotation++;
@@ -6633,6 +6650,22 @@ void Cmd_MinLOD()
 }
 
 
+// $maxverts <limit> [clamp]
+void Cmd_MaxVerts( )
+{
+	GetToken( false );
+	int limit = verify_atoi( token );
+	int clampTo = limit;
+	if (TokenAvailable())
+	{
+		GetToken( false );
+		clampTo = verify_atoi( token );
+	}
+	g_maxVertexLimit = MIN( MAX( limit, 1024 ), MAXSTUDIOVERTS );
+	g_maxVertexClamp = MIN( MAX( clampTo, 1024 ), MAXSTUDIOVERTS );
+}
+
+
 void Cmd_BoneSaveFrame( )
 {
 	s_bonesaveframe_t tmp;
@@ -6726,7 +6759,7 @@ static void ParseJiggleBlock( mstudiojigglebone_t &d, int section )
 		else
 		{
 			if ( !stricmp( token, "impact_speed" ) )			d.boingImpactSpeed = JiggleFloat();
-			else if ( !stricmp( token, "impact_angle" ) )		d.boingImpactAngle = cos( JiggleAngle() );
+			else if ( !stricmp( token, "impact_angle" ) )		d.boingImpactAngle = cos( (double)JiggleAngle() );
 			else if ( !stricmp( token, "damping_rate" ) )		d.boingDampingRate = JiggleFloat();
 			else if ( !stricmp( token, "frequency" ) )			d.boingFrequency = JiggleFloat();
 			else if ( !stricmp( token, "amplitude" ) )			d.boingAmplitude = JiggleFloat();
@@ -6758,7 +6791,7 @@ void Cmd_JiggleBone( void )
 	d.baseStiffness = 100.0f;
 	d.baseDamping = 0.0f;
 	d.boingImpactSpeed = 100.0f;
-	d.boingImpactAngle = cos( DEG2RAD( 45.0f ) );
+	d.boingImpactAngle = cos( (double)DEG2RAD( 45.0f ) );
 	d.boingDampingRate = 0.25f;
 	d.boingFrequency = 30.0f;
 	d.boingAmplitude = 0.35f;
@@ -6889,6 +6922,7 @@ struct
 	{ "$lockdefinebones", Cmd_LockDefineBones },
 	{ "$constantdirectionallight", Cmd_ConstDirectionalLight },
 	{ "$minlod", Cmd_MinLOD },
+	{ "$maxverts", Cmd_MaxVerts },
 	{ "$bonesaveframe", Cmd_BoneSaveFrame },
 	{ "$ambientboost", Cmd_AmbientBoost }
 };
@@ -7059,7 +7093,7 @@ int main (int argc, char **argv)
 	tag_normals = 0;
 	flip_triangles = 1;
 
-	normal_blend = cos( DEG2RAD( 2.0 ));
+	normal_blend = cos( (double)DEG2RAD( 2.0 ));
 
 	g_gamma = 2.2;
 
@@ -7241,7 +7275,7 @@ int main (int argc, char **argv)
 					break;
 				case 'a':
 					i++;
-					normal_blend = cos( DEG2RAD( verify_atof( argv[i] ) ) );
+					normal_blend = cos( (double)DEG2RAD( verify_atof( argv[i] ) ) );
 					break;
 				case 'h':
 					dump_hboxes = 1;

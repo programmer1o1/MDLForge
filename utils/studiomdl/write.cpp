@@ -69,6 +69,8 @@ static byte *pBlockStart;
 #define ALIGN512( a ) a = (byte *)( ( (uintptr_t)(a) + 511u ) & ~(uintptr_t)511u )
 // make sure kalloc aligns to maximum alignment size
 
+// Room in the .mdl and .ani buffers for everything except animation and flex
+// data, which are counted separately.
 #define FILEBUFFER (8 * 1024 * 1024)
 
 void WriteSeqKeyValues( mstudioseqdesc_t *pseqdesc, CUtlVector< char > *pKeyValue );
@@ -1292,7 +1294,7 @@ static void WriteTextures( studiohdr_t *phdr )
 
 	// save texture info
 	mstudiotexture_t *ptexture = (mstudiotexture_t *)pData;
-	phdr->numtextures = IsChar( g_nummaterials );
+	phdr->numtextures = g_nummaterials;
 	phdr->textureindex = IsInt24( pData - pStart );
 	pData += g_nummaterials * sizeof( mstudiotexture_t );
 	for (i = 0; i < g_nummaterials; i++) 
@@ -1365,7 +1367,17 @@ static void WriteVertices( studiohdr_t *phdr )
 		printf ("writing %s:\n", fileName);
 	}
 
-	pStart = (byte *)kalloc( 1, FILEBUFFER );
+	// the slack covers the alignment before each block
+	int fileSize = sizeof( vertexFileHeader_t ) + 32;
+	for (i = 0; i < g_nummodelsbeforeLOD; i++)
+	{
+		pLodDataSrc = g_model[i]->source->pLodData;
+		if (pLodDataSrc)
+		{
+			fileSize += pLodDataSrc->numvertices * ( sizeof( mstudiovertex_t ) + sizeof( Vector4D ) ) + 32;
+		}
+	}
+	pStart = (byte *)kalloc( 1, fileSize );
 	pData  = pStart;
 
 	vertexFileHeader_t *fileHeader = (vertexFileHeader_t *)pData;
@@ -2023,6 +2035,49 @@ void EnsureFileDirectoryExists( const char *pFilename )
 }
 
 
+// Upper bound for what WriteAnimations() writes
+static int MaxAnimationBytes( void )
+{
+	int total = 0;
+	for (int i = 0; i < g_numani; i++)
+	{
+		const s_animation_t *anim = g_panimation[i];
+
+		// alignment; starting a new .ani block moves the data up by at most 512
+		total += 1024;
+		for (int j = 0; j < g_numbones; j++)
+		{
+			total += sizeof( mstudioanim_t ) + 2 * sizeof( mstudioanim_valueptr_t );
+			total += 2 * ( sizeof( Quaternion48 ) + sizeof( Vector48 ) );	// single frame, zero frame
+			for (int k = 0; k < 6; k++)
+			{
+				total += anim->numanim[j][k] * sizeof( mstudioanimvalue_t );
+			}
+		}
+		for (int j = 0; j < anim->numikrules; j++)
+		{
+			total += sizeof( mstudioikrule_t ) + sizeof( mstudiocompressedikerror_t ) + sizeof( anim->ikrule[j].attachment ) + 4;
+			for (int k = 0; k < 6; k++)
+			{
+				total += anim->ikrule[j].numanim[k] * sizeof( mstudioanimvalue_t );
+			}
+		}
+	}
+	return total;
+}
+
+// Upper bound for the flex data WriteModel() writes
+static int MaxFlexBytes( void )
+{
+	int total = 0;
+	for (int i = 0; i < g_numflexkeys; i++)
+	{
+		total += g_flexkey[i].numvanims * sizeof( mstudiovertanim_t );
+		total += MAXSTUDIOSKINS * ( sizeof( mstudioflex_t ) + 8 );	// one per mesh, plus alignment
+	}
+	return total;
+}
+
 void WriteModelFiles(void)
 {
 	FileHandle_t modelouthandle = 0;
@@ -2033,7 +2088,8 @@ void WriteModelFiles(void)
 	studiohdr_t *phdr;
 	studiohdr_t *pblockhdr;
 
-	pStart = (byte *)kalloc( 1, FILEBUFFER );
+	const int maxAnimationBytes = MaxAnimationBytes();
+	pStart = (byte *)kalloc( 1, FILEBUFFER + maxAnimationBytes + MaxFlexBytes() );
 
 	pBlockData = NULL;
 	pBlockStart = NULL;
@@ -2058,7 +2114,7 @@ void WriteModelFiles(void)
 		if (!g_bVerifyOnly)
 			blockouthandle = SafeOpenWrite( filename );
 
-		pBlockStart = (byte *)kalloc( 1, FILEBUFFER );
+		pBlockStart = (byte *)kalloc( 1, FILEBUFFER + maxAnimationBytes );
 		pBlockData = pBlockStart;
 
 		pblockhdr = (studiohdr_t *)pBlockData;
@@ -2601,7 +2657,7 @@ bool BuildSortedVertexList(const studiohdr_t *pStudioHdr, const void *pVtxBuff, 
 						for (n=0; n<pStripGroupHdr->numVerts; n++)
 						{
 							pStripVertex = pStripGroupHdr->pVertex(n);
-							if (pStripVertex->origMeshVertID < 0 || pStripVertex->origMeshVertID >= pPool->numVertexes)
+							if (pStripVertex->origMeshVertID >= pPool->numVertexes)
 								return false;
 
 							// arrange binary flags for numerical sorting
@@ -2832,8 +2888,10 @@ bool FixupVVDFile(const char *fileName,  const studiohdr_t *pStudioHdr, const vo
 		numFixups = 0;
 	}
 
-	pStart_base = (byte*)malloc(FILEBUFFER);
-	memset(pStart_base, 0, FILEBUFFER);
+	// the slack covers the alignment before each block
+	const size_t maxSize = sizeof(vertexFileHeader_t) + numFixups*sizeof(vertexFileFixup_t) +
+		numVertexes*(sizeof(mstudiovertex_t) + sizeof(Vector4D)) + 64;
+	pStart_base = (byte*)calloc(maxSize, 1);
 	pStart_new  = (byte*)ALIGN(pStart_base,16);
 	pData_new   = pStart_new;
 
@@ -3399,7 +3457,9 @@ bool Clamp_VTX_LODS( const char *fileName, int rootLOD, studiohdr_t *pStudioHdr 
 
 	len  = LoadFile((char*)fileName, (void **)&pVtxHdr);
 
-	OptimizedModel::FileHeader_t *pNewVtxHdr = (OptimizedModel::FileHeader_t *)calloc( FILEBUFFER, 1 );
+	// Everything is copied at most once, and headers grow by at most 3 bytes of
+	// alignment each, which is less than their own size.
+	OptimizedModel::FileHeader_t *pNewVtxHdr = (OptimizedModel::FileHeader_t *)calloc( 2 * (size_t)len + 1024, 1 );
 
 	byte *pData = (byte *)pNewVtxHdr;
 	pData += sizeof( OptimizedModel::FileHeader_t );

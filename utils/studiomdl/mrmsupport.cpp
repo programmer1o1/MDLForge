@@ -241,12 +241,12 @@ void Grab_Materiallist( s_source_t *psource )
 				&g,
 				path ) == 15)
 			{
-				if (path[0] == '\0')
+				if (j < 0 || j >= (int)ARRAYSIZE(psource->texmap))
+					MdlError( "Too many materials, max %d\n", (int)ARRAYSIZE(psource->texmap) );
+				else if (path[0] == '\0')
 					psource->texmap[j] = -1;
-				else if (j < sizeof(psource->texmap))
-					psource->texmap[j] = lookup_texture( path, sizeof( path ) );
 				else
-					MdlError( "Too many materials, max %d\n", sizeof(psource->texmap) );
+					psource->texmap[j] = lookup_texture( path, sizeof( path ) );
 			}
 		}
 	}

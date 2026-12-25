@@ -16,8 +16,8 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
-#ifndef COMPILER_MSVC64
-// Implement for 64-bit Windows if needed.
+#if !defined( COMPILER_MSVC64 ) && !defined( PLATFORM_ARM )
+// Implement for 64-bit Windows if needed. ARM uses the generic routines.
 
 static const uint32 _sincos_masks[]	  = { (uint32)0x0,  (uint32)~0x0 };
 static const uint32 _sincos_inv_masks[] = { (uint32)~0x0, (uint32)0x0 };

@@ -2678,6 +2678,37 @@ int findGlobalBoneXSI( const char *name )
 }
 
 //-----------------------------------------------------------------------------
+// Purpose: Does this animation count towards a $limitrotation? With no sequences
+//			listed they all do, otherwise only the ones the listed sequences use.
+//-----------------------------------------------------------------------------
+
+static bool isAnimInLimitRotation( const s_limitrotation_t &limit, const s_animation_t *panim )
+{
+	if (limit.numseq == 0)
+		return true;
+
+	for (int i = 0; i < limit.numseq; i++)
+	{
+		for (int j = 0; j < g_sequence.Count(); j++)
+		{
+			if (stricmp( g_sequence[j].name, limit.sequencename[i] ) != 0)
+				continue;
+
+			for (int x = 0; x < g_sequence[j].groupsize[0]; x++)
+			{
+				for (int y = 0; y < g_sequence[j].groupsize[1]; y++)
+				{
+					if (g_sequence[j].panim[x][y] == panim)
+						return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+
+//-----------------------------------------------------------------------------
 // Purpose: Acculumate quaternions and try to find the swept area of rotation 
 //			so that a "midpoint" of the rotation area can be found
 //-----------------------------------------------------------------------------
@@ -2771,7 +2802,7 @@ void findAnimQuaternionAlignment( int k, int i, Quaternion &qBase, Quaternion &q
 
 void limitBoneRotations( void )
 {
-	int i, j, k;
+	int i, j, k, n;
 
 	for (i = 0; i < g_numlimitrotation; i++)
 	{
@@ -2783,29 +2814,33 @@ void limitBoneRotations( void )
 			MdlError("unknown bone \"%s\" in $limitrotation\n", g_limitrotation[i].name );
 		}
 
+		for (j = 0; j < g_limitrotation[i].numseq; j++)
+		{
+			for (n = 0; n < g_sequence.Count(); n++)
+			{
+				if (stricmp( g_sequence[n].name, g_limitrotation[i].sequencename[j] ) == 0)
+					break;
+			}
+			if (n == g_sequence.Count())
+			{
+				MdlError("unknown sequence \"%s\" in $limitrotation \"%s\"\n", g_limitrotation[i].sequencename[j], g_limitrotation[i].name );
+			}
+		}
+
 		AngleQuaternion( g_bonetable[k].rot, qBase );
 
-		if (g_limitrotation[i].numseq == 0)
+		for (j = 0; j < g_numani; j++)
 		{
-			for (j = 0; j < g_numani; j++)
+			if (!(g_panimation[j]->flags & STUDIO_DELTA) && g_panimation[j]->numframes > 3
+				&& isAnimInLimitRotation( g_limitrotation[i], g_panimation[j] ))
 			{
-				if (!(g_panimation[j]->flags & STUDIO_DELTA) && g_panimation[j]->numframes > 3)
-				{
-					Quaternion qBase2, qMin2, qMax2;
-					findAnimQuaternionAlignment( k, j, qBase2, qMin2, qMax2 );
+				Quaternion qBase2, qMin2, qMax2;
+				findAnimQuaternionAlignment( k, j, qBase2, qMin2, qMax2 );
 
-					QuaternionAdd( qBase, qBase2, qBase );
-				}
-			}
-			QuaternionNormalize( qBase );
-		}
-		else
-		{
-			for (j = 0; j < g_limitrotation[i].numseq; j++)
-			{
-
+				QuaternionAdd( qBase, qBase2, qBase );
 			}
 		}
+		QuaternionNormalize( qBase );
 
 		/*
 		QAngle ang;
@@ -7223,6 +7258,9 @@ void SimplifyModel()
 	{
 		MdlError( "model has no sequences\n");
 	}
+
+	// $maxverts. Has to come first: everything below works on the final models.
+	SplitLargeModels();
 
 	// have to load the lod sources before remapping bones so that the remap
 	// happens for all LODs.

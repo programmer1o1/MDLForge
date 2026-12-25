@@ -21,6 +21,10 @@ public:
 	// Computed on construction, adjustable via CollideSetMassCenter.
 	Vector massCenter{ 0.0f, 0.0f, 0.0f };
 
+	// Rotation inertia per unit mass (Source axes, square inches) about the
+	// volume-weighted center of mass. See RecomputeInertia.
+	Vector inertia{ 1.0f, 1.0f, 1.0f };
+
 	// Drag-axis-area fractions. Valve defaults to (1,1,1) when
 	// buildDragAxisAreas is false.
 	Vector orthographicAreas{ 1.0f, 1.0f, 1.0f };
@@ -37,6 +41,7 @@ public:
 
 	void RecomputeUnionAABB();
 	void RecomputeMassCenter();
+	void RecomputeInertia();
 };
 
 } // namespace mdlforge_vphysics

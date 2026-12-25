@@ -129,8 +129,7 @@ VMatrix SetupMatrixAxisRot(const Vector &vAxis, vec_t fDegrees)
 
 	fRadians = fDegrees * (M_PI / 180.0f);
 	
-	s = (vec_t)sin(fRadians);
-	c = (vec_t)cos(fRadians);
+	SinCos( fRadians, &s, &c );
 	t = 1.0f - c;
 
 	tx = t * vAxis.x;	ty = t * vAxis.y;	tz = t * vAxis.z;
@@ -1003,7 +1002,7 @@ void MatrixBuildRotation( VMatrix &dst, const Vector& initialDirection, const Ve
 	{
 		CrossProduct( initialDirection, finalDirection, axis );
 		VectorNormalize( axis );
-		angle = acos(angle) * 180 / M_PI;
+		angle = (float)acos( (double)angle ) * 180 / M_PI;
 	}
 
 	MatrixBuildRotationAboutAxis( dst, axis, angle );
@@ -1022,8 +1021,8 @@ void MatrixBuildRotateZ( VMatrix &dst, float angleDegrees )
 {
 	float radians = angleDegrees * ( M_PI / 180.0f );
 
-	float fSin = ( float )sin( radians );
-	float fCos = ( float )cos( radians );
+	float fSin, fCos;
+	SinCos( radians, &fSin, &fCos );
 
 	dst[0][0] = fCos; dst[0][1] = -fSin; dst[0][2] = 0.0f; dst[0][3] = 0.0f;
 	dst[1][0] = fSin; dst[1][1] =  fCos; dst[1][2] = 0.0f; dst[1][3] = 0.0f;

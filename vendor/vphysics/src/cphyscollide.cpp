@@ -5,6 +5,7 @@
 #include "tier0/valve_minmax_off.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace mdlforge_vphysics
 {
@@ -59,6 +60,37 @@ void CPhysCollide_Impl::RecomputeMassCenter()
 		massCenter = 0.5f * ( aabbMin + aabbMax );
 }
 
+void CPhysCollide_Impl::RecomputeInertia()
+{
+	// Second moments of the whole solid about its center of mass: each hull's
+	// own moments, plus the squared distance from its centroid to the shared
+	// center (parallel axis theorem).
+	double totalVol = 0.0;
+	double m[3] = { 0.0, 0.0, 0.0 };
+	for ( const CPhysConvex_Impl *c : convexes )
+	{
+		for ( int k = 0; k < 3; ++k )
+		{
+			const double d = (double) c->centroid[k] - massCenter[k];
+			m[k] += c->volume * ( c->secondMoments[k] + d * d );
+		}
+		totalVol += c->volume;
+	}
+	if ( totalVol <= 0.0 )
+		return;
+	for ( double &v : m )
+		v /= totalVol;
+
+	// The textbook moment about X is my + mz, but Valve's shipped .phy files
+	// hold sqrt(my*my + mz*mz), up to 1.41x smaller. Checked on 25 shipped
+	// solids: 21 agree to 0.1%, the rest differ on one second moment only.
+	// The engine is used to those values, so write the same thing.
+	const double kMin = 1e-6;   // flat hulls must not end up with zero inertia
+	inertia.x = static_cast<float>( std::max( std::hypot( m[1], m[2] ), kMin ) );
+	inertia.y = static_cast<float>( std::max( std::hypot( m[0], m[2] ), kMin ) );
+	inertia.z = static_cast<float>( std::max( std::hypot( m[0], m[1] ), kMin ) );
+}
+
 CPhysCollide_Impl *CPhysCollide_Impl::Build( CPhysConvex_Impl **convex, int count )
 {
 	if ( convex == nullptr || count <= 0 )
@@ -78,6 +110,7 @@ CPhysCollide_Impl *CPhysCollide_Impl::Build( CPhysConvex_Impl **convex, int coun
 	}
 	out->RecomputeUnionAABB();
 	out->RecomputeMassCenter();
+	out->RecomputeInertia();
 	return out;
 }
 
