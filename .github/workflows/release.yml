@@ -103,5 +103,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.ARCHIVE }}
-          generate_release_notes: true
+          # One job only: the action adds generated notes to whatever text the
+          # release already has, so every job asking for them repeats them.
+          generate_release_notes: ${{ matrix.platform == 'linux' }}
           fail_on_unmatched_files: true

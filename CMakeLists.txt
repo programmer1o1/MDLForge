@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.16)
 
+# Oldest macOS the programs run on. Left unset, it is whatever version the build
+# machine has. 11.0 is the first with Apple Silicon. Must come before project();
+# ignored on other systems.
+if(NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS version to support")
+endif()
+
 project(MDLForge LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
