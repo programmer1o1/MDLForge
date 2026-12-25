@@ -11,11 +11,14 @@
 
 #include <math.h>
 
-// misyl: This is faster than doing fsincos these days.
+// The float versions (sinf, cosf, acosf...) give different last digits on
+// different CPUs, even between Apple's own arm64 and x86_64 libraries. Rounding
+// the double versions gives the same float on both, so anything that ends up in
+// a compiled model goes through double.
 inline void SinCos( float radians, float *RESTRICT sine, float *RESTRICT cosine )
 {
-	*sine = sinf( radians );
-	*cosine = cosf( radians );
+	*sine = (float)sin( (double)radians );
+	*cosine = (float)cos( (double)radians );
 }
 
 #ifndef FastRSqrt

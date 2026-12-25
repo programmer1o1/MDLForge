@@ -40,3 +40,7 @@ CMakePresets.json.user
 .DS_Store
 Thumbs.db
 Testing/
+
+# Local reference assets for phy conformance (Valve-copyrighted, do not commit)
+props_testing/
+.DS_Store

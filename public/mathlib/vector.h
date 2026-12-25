@@ -24,7 +24,7 @@
 
 #ifndef _X360
 // For MMX intrinsics
-#include <xmmintrin.h>
+#include "mathlib/sse_compat.h"
 #endif
 
 #include "tier0/dbg.h"
@@ -214,7 +214,9 @@ private:
 FORCEINLINE void NetworkVarConstruct( Vector &v ) { v.Zero(); }
 
 
-#define USE_M64S ( ( !defined( _X360 ) ) )
+#if !defined( _X360 ) && !defined( PLATFORM_ARM )
+#define USE_M64S 1
+#endif
 
 
 
@@ -2206,7 +2208,7 @@ inline void AngularImpulseToQAngle( const AngularImpulse &impulse, QAngle &angle
 
 FORCEINLINE vec_t InvRSquared( float const *v )
 {
-#if defined( PLATFORM_INTEL )
+#if defined( PLATFORM_INTEL ) || defined( PLATFORM_ARM )
 	float sqrlen = v[0]*v[0]+v[1]*v[1]+v[2]*v[2] + 1.0e-10f, result;
 	_mm_store_ss(&result, _mm_rcp_ss( _mm_max_ss( _mm_set_ss(1.0f), _mm_load_ss(&sqrlen) ) ));
 	return result;
@@ -2220,7 +2222,7 @@ FORCEINLINE vec_t InvRSquared( const Vector &v )
 	return InvRSquared(&v.x);
 }
 
-#if defined( PLATFORM_INTEL )
+#if defined( PLATFORM_INTEL ) || defined( PLATFORM_ARM )
 FORCEINLINE void _SSE_RSqrtInline( float a, float* out )
 {
 	__m128  xx = _mm_load_ss( &a );
@@ -2238,7 +2240,7 @@ FORCEINLINE void _SSE_RSqrtInline( float a, float* out )
 // FIXME: Change this back to a #define once we get rid of the vec_t version
 FORCEINLINE float VectorNormalize( Vector& vec )
 {
-#if defined( PLATFORM_INTEL )
+#if defined( PLATFORM_INTEL ) || defined( PLATFORM_ARM )
 	float sqrlen = vec.LengthSqr() + 1.0e-10f, invlen;
 	_SSE_RSqrtInline(sqrlen, &invlen);
 	vec.x *= invlen;

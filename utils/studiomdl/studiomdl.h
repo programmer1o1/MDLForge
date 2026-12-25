@@ -733,10 +733,12 @@ EXTERN  float g_gamma;
 EXTERN	int g_numskinref;
 EXTERN  int g_numskinfamilies;
 EXTERN  int g_skinref[256][MAXSTUDIOSKINS]; // [skin][skinref], returns texture index
+#define MAXTEXTUREGROUPS	32
+#define MAXTEXTURELAYERS	32		// skins per $texturegroup
 EXTERN	int g_numtexturegroups;
-EXTERN	int g_numtexturelayers[32];
-EXTERN	int g_numtexturereps[32];
-EXTERN  int g_texturegroup[32][32][32];
+EXTERN	int g_numtexturelayers[MAXTEXTUREGROUPS];
+EXTERN	int g_numtexturereps[MAXTEXTUREGROUPS];
+EXTERN  int g_texturegroup[MAXTEXTUREGROUPS][MAXTEXTURELAYERS][MAXSTUDIOSKINS];
 
 struct s_mesh_t
 {
@@ -892,6 +894,11 @@ EXTERN	int g_nummodels;
 EXTERN	int g_nummodelsbeforeLOD;
 EXTERN	s_model_t *g_model[MAXSTUDIOMODELS];
 
+// $maxverts: models with more vertices than the limit are split into models
+// of at most the clamp.
+extern int g_maxVertexLimit;
+extern int g_maxVertexClamp;
+
 
 struct s_flexdesc_t
 {
@@ -977,7 +984,7 @@ EXTERN	s_bodypart_t g_bodypart[MAXSTUDIOBODYPARTS];
 
 
 #define MAXWEIGHTLISTS	32
-#define MAXWEIGHTSPERLIST	16
+#define MAXWEIGHTSPERLIST	MAXSTUDIOBONES
 
 struct s_weightlist_t
 {
@@ -1190,6 +1197,7 @@ s_source_t* GetModelLODSource( const char *pModelName,
 
 
 void LoadLODSources( void );
+void SplitLargeModels( void );
 void ConvertBoneTreeCollapsesToReplaceBones( void );
 void FixupReplacedBones( void );
 void UnifyLODs( void );

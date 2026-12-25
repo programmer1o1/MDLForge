@@ -6,10 +6,17 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# macOS has no 32-bit programs, so only insist on 32-bit elsewhere.
+if(APPLE)
+    set(STUDIOMDL_REQUIRE_32BIT_DEFAULT OFF)
+else()
+    set(STUDIOMDL_REQUIRE_32BIT_DEFAULT ON)
+endif()
+
 option(
     STUDIOMDL_REQUIRE_32BIT
     "Require 32-bit builds (recommended for Source 1 toolchain + vphysics)"
-    ON
+    ${STUDIOMDL_REQUIRE_32BIT_DEFAULT}
 )
 
 option(
@@ -30,6 +37,19 @@ option(
     ON
 )
 
+option(
+    MDLFORGE_E2E_TESTS
+    "Build + register CTest targets that compile small models with studiomdl"
+    ON
+)
+
+# Compile the same model to the same bytes on every CPU. ARM compilers may
+# otherwise fuse a*b+c into one step that rounds differently, and plain `char`
+# is unsigned on some ARM systems. Neither flag changes an x86-64 build.
+if(NOT MSVC)
+    add_compile_options(-ffp-contract=off -fsigned-char)
+endif()
+
 # When the vphysics shim is built, studiomdl_mathlib/tier1 get linked into
 # a shared library, so they must be position-independent.
 if(MDLFORGE_BUILD_VPHYSICS)
@@ -45,7 +65,7 @@ if(STUDIOMDL_REQUIRE_32BIT AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     )
 endif()
 
-if(MDLFORGE_VPHYSICS_TESTS)
+if(MDLFORGE_VPHYSICS_TESTS OR MDLFORGE_E2E_TESTS)
     enable_testing()
 endif()
 
@@ -56,4 +76,9 @@ add_subdirectory(utils/studiomdl)
 # $<TARGET_FILE_DIR:studiomdl> to colocate its output.
 if(MDLFORGE_BUILD_VPHYSICS)
     add_subdirectory(vendor/vphysics)
+endif()
+
+# After vphysics, so the collision tests can depend on it.
+if(MDLFORGE_E2E_TESTS)
+    add_subdirectory(utils/studiomdl/tests)
 endif()

@@ -96,11 +96,20 @@ install(TARGETS mdlforge_vphysics
 if(BUILD_TESTING OR MDLFORGE_VPHYSICS_TESTS)
     enable_testing()
 
+    # phase4f validates our own serializer's output unconditionally. Point it
+    # at a directory of reference .phy files (e.g. shipped Valve models) to
+    # check the same invariants against files we did not write:
+    #   cmake -DMDLFORGE_PHY_REFERENCE_DIR=/path/to/models
+    # Those assets are not redistributable, so they are never committed here.
+    set(MDLFORGE_PHY_REFERENCE_DIR "" CACHE PATH
+        "Directory of reference .phy files for the phase4f conformance test")
+
     foreach(phase_test
         phase4a_smoke
         phase4b_convex
         phase4d_serialize
         phase4e_surfaceprops
+        phase4f_conformance
     )
         add_executable(${phase_test} tests/${phase_test}.cpp)
         set_target_properties(${phase_test} PROPERTIES
@@ -111,9 +120,13 @@ if(BUILD_TESTING OR MDLFORGE_VPHYSICS_TESTS)
             target_link_libraries(${phase_test} PRIVATE ${CMAKE_DL_LIBS})
         endif()
         add_dependencies(${phase_test} mdlforge_vphysics)
+        set(phase_args "")
+        if(phase_test STREQUAL "phase4f_conformance" AND MDLFORGE_PHY_REFERENCE_DIR)
+            set(phase_args "${MDLFORGE_PHY_REFERENCE_DIR}")
+        endif()
         add_test(
             NAME ${phase_test}
-            COMMAND ${phase_test} $<TARGET_FILE:mdlforge_vphysics>
+            COMMAND ${phase_test} $<TARGET_FILE:mdlforge_vphysics> ${phase_args}
         )
     endforeach()
 endif()

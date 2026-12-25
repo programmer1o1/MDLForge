@@ -39,64 +39,47 @@ float ComputeVolume( const std::vector<Vector> &pts, const std::vector<uint16_t>
 	return std::fabs( sixV ) / 6.0f;
 }
 
-// Diagonal of the inertia tensor about the centroid, per unit mass, in the
-// same units as the input points. For a triangulated convex surface we
-// integrate (y²+z², x²+z², x²+y²) over the enclosed volume via signed
-// tetrahedra from origin, then shift to the centroid using the parallel
-// axis theorem. Off-diagonal terms are dropped — callers assume the input
-// coordinate frame is close enough to principal axes for typical ragdoll
-// solids that the diagonal is a reasonable approximation; a full
-// eigendecomposition would be more accurate but Valve's shipped .phy
-// files use the same diagonal-only convention.
+// Second moments of the enclosed region about its centroid, per unit volume:
+// the mean of (x-cx)², (y-cy)² and (z-cz)². CPhysCollide_Impl builds the
+// rotation inertia from these once the center of mass of the whole solid is
+// known.
 //
-// Closed-form integrals for a tet with vertices (0, a, b, c):
+// Closed-form integral for a tet with vertices (0, a, b, c):
 //   V_tet     = (a · (b × c)) / 6
 //   ∫ p² dV   = V_tet / 10 * (pa² + pb² + pc² + pa·pb + pa·pc + pb·pc)
-// where pa, pb, pc are the same component (x/y/z) of a/b/c.
-void ComputeInertiaDiagonal( const std::vector<Vector> &pts,
+// where pa, pb, pc are the same component (x/y/z) of a/b/c. Points are taken
+// relative to the centroid so hulls far from the origin keep their precision.
+Vector ComputeSecondMoments( const std::vector<Vector> &pts,
                              const std::vector<uint16_t> &tris,
-                             const Vector &centroid, float volume,
-                             float &Ixx, float &Iyy, float &Izz )
+                             const Vector &centroid, float volume )
 {
-	double intXX = 0.0, intYY = 0.0, intZZ = 0.0;
+	double sum[3] = { 0.0, 0.0, 0.0 };
 	for ( size_t i = 0; i + 2 < tris.size(); i += 3 )
 	{
-		const Vector &a = pts[ tris[i + 0] ];
-		const Vector &b = pts[ tris[i + 1] ];
-		const Vector &c = pts[ tris[i + 2] ];
+		double p[3][3];
+		for ( int k = 0; k < 3; ++k )
+		{
+			const Vector &v = pts[ tris[i + k] ];
+			p[k][0] = (double) v.x - centroid.x;
+			p[k][1] = (double) v.y - centroid.y;
+			p[k][2] = (double) v.z - centroid.z;
+		}
+		const double *a = p[0], *b = p[1], *c = p[2];
 		const double vTet6 =
-			(double) a.x * ( (double) b.y * c.z - (double) b.z * c.y ) +
-			(double) a.y * ( (double) b.z * c.x - (double) b.x * c.z ) +
-			(double) a.z * ( (double) b.x * c.y - (double) b.y * c.x );
-		auto sq = []( double pa, double pb, double pc ) {
-			return pa * pa + pb * pb + pc * pc + pa * pb + pa * pc + pb * pc;
-		};
-		// intP² = V_tet * sq(pa,pb,pc) / 10, and V_tet = vTet6 / 6, so the
-		// coefficient is vTet6 / 60.
-		const double sx = sq( a.x, b.x, c.x );
-		const double sy = sq( a.y, b.y, c.y );
-		const double sz = sq( a.z, b.z, c.z );
-		intXX += vTet6 * ( sy + sz );   // ∫(y²+z²) dV * 60
-		intYY += vTet6 * ( sx + sz );
-		intZZ += vTet6 * ( sx + sy );
+			a[0] * ( b[1] * c[2] - b[2] * c[1] ) +
+			a[1] * ( b[2] * c[0] - b[0] * c[2] ) +
+			a[2] * ( b[0] * c[1] - b[1] * c[0] );
+		for ( int k = 0; k < 3; ++k )
+			sum[k] += vTet6 * ( a[k] * a[k] + b[k] * b[k] + c[k] * c[k] +
+			                    a[k] * b[k] + a[k] * c[k] + b[k] * c[k] );
 	}
-	// Divide by 60 to finalize the integrals; by volume to get per-unit-mass.
-	// fabs handles the case where quickhull emits winding that makes our
-	// signed tet integrals come out negative — the magnitudes are still
-	// correct, the sign just depends on whether the triangles wind CCW
-	// from the perspective our formula assumes.
+	// V_tet = vTet6 / 6, so the sums are the integrals scaled by 60. fabs
+	// keeps the result independent of which way the triangles wind.
 	const double inv = 1.0 / ( 60.0 * std::max( (double) volume, 1e-10 ) );
-	double ixxOrig = std::fabs( intXX * inv );
-	double iyyOrig = std::fabs( intYY * inv );
-	double izzOrig = std::fabs( intZZ * inv );
-	// Parallel axis: I_cm = I_origin - (cy²+cz², cx²+cz², cx²+cy²).
-	Ixx = static_cast<float>( ixxOrig - ( centroid.y * centroid.y + centroid.z * centroid.z ) );
-	Iyy = static_cast<float>( iyyOrig - ( centroid.x * centroid.x + centroid.z * centroid.z ) );
-	Izz = static_cast<float>( izzOrig - ( centroid.x * centroid.x + centroid.y * centroid.y ) );
-	// Clamp against floating-point drift on nearly-degenerate hulls.
-	if ( Ixx < 1e-6f ) Ixx = 1e-6f;
-	if ( Iyy < 1e-6f ) Iyy = 1e-6f;
-	if ( Izz < 1e-6f ) Izz = 1e-6f;
+	return Vector(
+		static_cast<float>( std::fabs( sum[0] * inv ) ),
+		static_cast<float>( std::fabs( sum[1] * inv ) ),
+		static_cast<float>( std::fabs( sum[2] * inv ) ) );
 }
 
 // Volume-weighted centroid of the enclosed region. Each triangle (v0, v1, v2)
@@ -358,9 +341,7 @@ void CPhysConvex_Impl::RecomputeDerived()
 	volume      = ComputeVolume( points, triangles );
 	surfaceArea = ComputeSurfaceArea( points, triangles );
 	centroid    = ComputeCentroid( points, triangles );
-	ComputeInertiaDiagonal(
-		points, triangles, centroid, volume,
-		inertiaDiag.x, inertiaDiag.y, inertiaDiag.z );
+	secondMoments = ComputeSecondMoments( points, triangles, centroid, volume );
 	oppositeEdges = BuildOppositeEdgeOffsets( triangles );
 	pierceIndices = BuildPierceIndices( points, triangles );
 }

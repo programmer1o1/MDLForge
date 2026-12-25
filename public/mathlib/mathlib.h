@@ -18,7 +18,7 @@
 #include "mathlib/math_pfns.h"
 
 // For MMX intrinsics
-#include <xmmintrin.h>
+#include "mathlib/sse_compat.h"
 
 // XXX remove me
 #undef clamp
@@ -108,7 +108,7 @@ FORCEINLINE float clamp( float val, float minVal, float maxVal )
 #else // DEBUG
 FORCEINLINE float clamp( float val, float minVal, float maxVal )
 {
-#if defined( PLATFORM_INTEL )
+#if defined( PLATFORM_INTEL ) || defined( PLATFORM_ARM )
 	_mm_store_ss( &val,
 		_mm_min_ss(
 			_mm_max_ss(
@@ -1174,7 +1174,7 @@ inline float SimpleSplineRemapValClamped( float val, float A, float B, float C, 
 
 FORCEINLINE int RoundFloatToInt(float f)
 {
-#if defined( PLATFORM_INTEL )
+#if defined( PLATFORM_INTEL ) || defined( PLATFORM_ARM )
 	return _mm_cvtss_si32(_mm_load_ss(&f));
 #elif defined( _X360 )
 #ifdef Assert
@@ -1235,6 +1235,8 @@ FORCEINLINE unsigned long RoundFloatToUnsignedLong(float f)
 		}
 	}
 	return nRet;
+#elif defined( PLATFORM_ARM )
+	return ( unsigned long )lrintf( f );
 #else // PLATFORM_WINDOWS_PC64
 	unsigned char nResult[8];
 
@@ -1281,7 +1283,7 @@ FORCEINLINE int Float2Int( float a )
 inline int Floor2Int( float a )
 {
 	int RetVal;
-#if defined( PLATFORM_INTEL )
+#if defined( PLATFORM_INTEL ) || defined( PLATFORM_ARM )
 	// Convert to int and back, compare, subtract one if too big
 	__m128 a128 = _mm_set_ss(a);
 	RetVal = _mm_cvtss_si32(a128);
@@ -1338,7 +1340,7 @@ inline float ClampToMsec( float in )
 inline int Ceil2Int( float a )
 {
    int RetVal;
-#if defined( PLATFORM_INTEL )
+#if defined( PLATFORM_INTEL ) || defined( PLATFORM_ARM )
    // Convert to int and back, compare, add one if too small
    __m128 a128 = _mm_load_ss(&a);
    RetVal = _mm_cvtss_si32(a128);

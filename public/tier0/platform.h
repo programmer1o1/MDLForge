@@ -9,7 +9,7 @@
 #ifndef PLATFORM_H
 #define PLATFORM_H
 
-#if defined(__x86_64__) || defined(_WIN64)
+#if defined(__x86_64__) || defined(__aarch64__) || defined(_WIN64)
 #define PLATFORM_64BITS 1
 #endif
 
@@ -497,7 +497,7 @@ typedef unsigned int *LPDWORD;
 	// On OSX, SIGTRAP doesn't really stop the thread cold when debugging.
 	// So if being debugged, use INT3 which is precise.
 #ifdef OSX
-#define DebuggerBreak()  if ( Plat_IsInDebugSession() ) { __asm ( "int $3" ); } else { raise(SIGTRAP); }
+#define DebuggerBreak()  if ( Plat_IsInDebugSession() ) { __builtin_debugtrap(); } else { raise(SIGTRAP); }
 #else
 #define DebuggerBreak()  raise(SIGTRAP)
 #endif
@@ -921,6 +921,13 @@ static FORCEINLINE double fsel(double fComparand, double fValGE, double fLT)
 		#endif
 	#endif
 
+#elif defined( PLATFORM_ARM )
+
+	inline void SetupFPUControlWord()
+	{
+		// No x87 unit: precision is fixed and exceptions are off by default.
+	}
+
 #else
 
 	inline void SetupFPUControlWord()
@@ -1265,6 +1272,10 @@ inline uint64 Plat_Rdtsc()
 	uint32 lo, hi;
 	__asm__ __volatile__ ( "rdtsc" : "=a" (lo), "=d" (hi));
 	return ( ( ( uint64 )hi ) << 32 ) | lo;
+#elif defined( __aarch64__ )
+	uint64 val;
+	__asm__ __volatile__ ( "mrs %0, cntvct_el0" : "=r" (val) );
+	return val;
 #else
 	#error
 #endif

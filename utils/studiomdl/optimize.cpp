@@ -9,9 +9,6 @@
 // This file has tons of problems with global optimizations. . turn 'em off.
 #pragma optimize( "g", off )
 
-// use this much memory to build an output file in memory.
-#define FILEBUFFER_SIZE ( 4 * 1024 * 1024 )
-
 //#define IGNORE_BONES
 
 // define one of these.
@@ -2227,7 +2224,7 @@ void COptimizedModel::WriteHeader( int vertCacheSize, int maxBonesPerVert,
 	fileHeader.bodyPartOffset = IsInt24( sizeof( FileHeader_t ) );
 	fileHeader.checkSum = checkSum;
 	fileHeader.numLODs = IsChar( g_ScriptLODs.Size() );
-	fileHeader.materialReplacementListOffset = IsInt24( m_MaterialReplacementsListOffset );
+	fileHeader.materialReplacementListOffset = m_MaterialReplacementsListOffset;
 	m_FileBuffer->WriteAt( 0, &fileHeader, sizeof( FileHeader_t ), "header" );
 #ifdef _DEBUG
 	FileHeader_t *debug = ( FileHeader_t * )m_FileBuffer->GetPointer( 0 );
@@ -2270,7 +2267,7 @@ void COptimizedModel::WriteModelLOD( int lodID, ModelLOD_t *pLOD, int meshID )
 	int lodFileOffset = m_ModelLODsOffset + lodID * sizeof( ModelLODHeader_t );
 	int meshFileOffset = m_MeshesOffset + meshID * sizeof( MeshHeader_t );
 	lod.meshOffset = IsInt24( meshFileOffset - lodFileOffset );
-	lod.numMeshes = IsChar( pLOD->meshes.Size() );
+	lod.numMeshes = pLOD->meshes.Size();
 	lod.switchPoint = pLOD->switchPoint;
 	m_FileBuffer->WriteAt( lodFileOffset, &lod, sizeof( ModelLODHeader_t ), "modellod" );
 #ifdef _DEBUG
@@ -2353,7 +2350,7 @@ void COptimizedModel::WriteStrip( int stripID, Strip_t *pStrip, int indexID, int
 	stripHeader.flags = IsByte( pStrip->flags );
 	int boneFileOffset = m_BoneStageChangesOffset + boneID * sizeof( BoneStateChangeHeader_t );
 	int stripFileOffset = m_StripsOffset + stripID * sizeof( StripHeader_t );
-	stripHeader.boneStateChangeOffset = IsInt24( boneFileOffset - stripFileOffset );
+	stripHeader.boneStateChangeOffset = boneFileOffset - stripFileOffset;
 	m_FileBuffer->WriteAt( stripFileOffset, &stripHeader, sizeof( StripHeader_t ), "strip" );
 #ifdef _DEBUG
 	StripHeader_t *debug = ( StripHeader_t* )m_FileBuffer->GetPointer( stripFileOffset );
@@ -2530,7 +2527,6 @@ void COptimizedModel::WriteVTXFile( studiohdr_t *pHdr, const char *pFileName,
 {
 
 	// calculate file offsets
-	m_FileBuffer = new CFileBuffer( FILEBUFFER_SIZE );
 	m_BodyPartsOffset = sizeof( FileHeader_t );
 	m_ModelsOffset = m_BodyPartsOffset + sizeof( BodyPartHeader_t ) * stats.m_TotalBodyParts;
 	m_ModelLODsOffset = m_ModelsOffset + sizeof( ModelHeader_t ) * stats.m_TotalModels;
@@ -2544,6 +2540,7 @@ void COptimizedModel::WriteVTXFile( studiohdr_t *pHdr, const char *pFileName,
 	m_MaterialReplacementsOffset = m_StringTableOffset + s_StringTable.CalcSize();
 	m_MaterialReplacementsListOffset = m_MaterialReplacementsOffset + stats.m_TotalMaterialReplacements * sizeof( MaterialReplacementHeader_t );
 	m_EndOfFileOffset = m_MaterialReplacementsListOffset + g_ScriptLODs.Size() * sizeof( MaterialReplacementListHeader_t );
+	m_FileBuffer = new CFileBuffer( m_EndOfFileOffset );
 	
 	int curModel = 0;
 	int curLOD = 0;

@@ -17,7 +17,7 @@
 #include <stdlib.h>		// For rand(). We really need a library!
 #include <float.h>
 #if !defined( _X360 )
-#include <xmmintrin.h>	// For SSE
+#include "mathlib/sse_compat.h"	// For SSE
 #endif
 #include "basetypes.h"	// For vec_t, put this somewhere else?
 #include "tier0/dbg.h"

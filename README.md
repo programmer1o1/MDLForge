@@ -30,13 +30,13 @@ cmake --build build
 
 64-bit builds produce on-disk MDL/VVD/VTX/PHY files that match Source's 32-bit layout exactly — pointer fields in the on-disk structs are pinned to 32 bits regardless of host bitness, so a 64-bit `studiomdl` on Linux or macOS produces files the (32-bit) Source engine loads correctly.
 
-On Apple Silicon Macs, build for x86_64 and run under Rosetta:
+On Apple Silicon Macs this builds a native arm64 `studiomdl`; Rosetta is not needed. For one binary that runs natively on both Apple Silicon and Intel Macs, add:
 
 ```sh
-cmake -S . -B build -DSTUDIOMDL_REQUIRE_32BIT=OFF -DCMAKE_OSX_ARCHITECTURES=x86_64
-cmake --build build
-arch -x86_64 build/utils/studiomdl/studiomdl <args>
+-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 ```
+
+The arm64 and x86_64 compilers write byte-identical models. That relies on three things: SSE intrinsics are reimplemented on NEON down to the bits of `rsqrtss` (`public/mathlib/sse_compat.h`), fused multiply-add is turned off (`-ffp-contract=off`), and trigonometry goes through the `double` functions, because Apple's `float` ones differ between CPUs.
 
 ### CI
 
@@ -78,7 +78,8 @@ The bundled module:
 
 - Is enabled by default via `-DMDLFORGE_BUILD_VPHYSICS=ON`. Set `OFF` to skip it if you want to provide your own `libvphysics.{so,dylib,dll}`.
 - Produces `.phy` files that match Valve's stock output field-by-field on well-authored physics meshes. Validated against shipped reference models — per-solid `massCenter`, `upperLimitRadius`, ledgetree node bounds, and compact-surface/ledge layout all agree to four decimals. Ragdolls collide and settle normally in Source engines.
-- Implements the IVP wire format correctly: inches→meters scaling, Source→IVP axis remap (`(x,y,z)→(x,-z,y)`, a +90° rotation about X), 16-byte-aligned ledge layout (ledges before tree nodes), volume-weighted centroid via tetrahedral decomposition, real per-axis inertia moments, half-edge adjacency with signed-slot `opposite_index`, and ray-cast `pierce_index` for penetration-depth queries.
+- Implements the IVP wire format correctly: inches→meters scaling, Source→IVP axis remap (`(x,y,z)→(x,-z,y)`, a +90° rotation about X), 16-byte-aligned ledge layout (ledges before tree nodes), volume-weighted centroid via tetrahedral decomposition, rotation inertia about the solid's center of mass, half-edge adjacency with signed-slot `opposite_index`, and ray-cast `pierce_index` for penetration-depth queries.
+- Writes rotation inertia the way Valve's files do: `sqrt(y² + z²)` per axis from the solid's second moments, not the textbook `y + z`. Recomputing 25 shipped solids from their own hulls matches 21 to within 0.1%; the other four are off by 1–15%.
 - Uses [akuukka/quickhull](https://github.com/akuukka/quickhull) (public domain) for convex hull construction.
 
 The loader (`utils/common/physdll.cpp`) probes per-OS filenames:
@@ -105,6 +106,18 @@ Runs four phase tests:
 
 Disable with `-DMDLFORGE_VPHYSICS_TESTS=OFF`.
 
+Eight end-to-end tests generate a model, compile it with the built `studiomdl` and check the files it writes:
+- `e2e_large_mesh` — a single 33,000-vertex mesh keeps every vertex and triangle
+- `e2e_limitrotation` — `$limitrotation` uses the sequences it names and rejects unknown ones
+- `e2e_maxverts` — `$maxverts` splits only what is over the limit, keeping geometry, shading and body group numbers
+- `e2e_materials` — 128 materials on one model, a skin that swaps 40 of them, and clear errors past the limits
+- `e2e_weightlist` — `$weightlist` and `$defaultweightlist` naming all 120 bones of a skeleton
+- `e2e_total_verts` — a 224,000-vertex model, past the size of the old fixed output buffers
+- `e2e_inertia` — `.phy` mass center, inertia and surface deviation against closed-form values (needs the vphysics module)
+- `e2e_same_bytes` — the arm64 and x86_64 halves of a universal Mac build write identical files (universal builds only)
+
+Disable with `-DMDLFORGE_E2E_TESTS=OFF`.
+
 A `.phy` dumper lives at `vendor/vphysics/tools/phy_dump.cpp` for inspecting any `.phy` file's structure — useful when diagnosing model loading issues in-game.
 
 ## studiomdl changes
@@ -119,6 +132,23 @@ A `.phy` dumper lives at `vendor/vphysics/tools/phy_dump.cpp` for inspecting any
   the flattened vertex list as `short`, so every vertex past 32,767 got a wrapped index and the
   VTX referenced garbage. Meshes after that point rendered as nothing in game. The map is now
   `int`, and it's built in one pass instead of an O(n²) scan.
+- **Single meshes over 32,767 vertices** — the VTX field `origMeshVertID` was a signed `short`, so one
+  mesh past that size crashed or aborted. It is now `unsigned short` (same file layout), which allows up
+  to the 65,536 vertices a source file can hold.
+- **`$maxverts <limit> [clamp]`** — models with more than `limit` vertices are split into models of at
+  most `clamp` vertices (default: same as `limit`); both are held to 1,024–65,536. The extra parts go
+  into always-visible body parts at the end, so the QC's own body groups keep their numbers. A model
+  that can't be split safely (a choice in a `$bodygroup`, eyeballs, flexes, or an LOD replacement) is
+  an error that says why. Without the command nothing is split.
+- **128 materials per model** — `MAXSTUDIOSKINS` raised from 32. `$texturegroup` can swap as many, and
+  now reports too many skins or materials instead of writing past its table.
+- **128 bones per `$weightlist`** — up from 16, so a list can name every bone a model can have.
+- **No fixed limit on total vertices** — the `.vvd` and `.vtx` were built in fixed 8 MB and 4 MB
+  buffers, so a model past about 131,000 vertices crashed. Output buffers are now sized to the model.
+  An `.mdl` over 8 MB, usually from animation data, stops with an error instead of crashing;
+  `$animblocksize` moves that data to an `.ani`.
+- **`$limitrotation` with sequence names** — `$limitrotation "bone" "seq1" "seq2"` crashed. The names
+  now work: only those sequences decide the bone's alignment. An unknown name is an error.
 - **Fast SMD loading** — vertex unification (`lookup_index`) uses a hash on (material, position,
   texcoord) instead of a linear scan over every vertex so far. The output is identical, and a
   65k-triangle SMD compiles in under 2 minutes instead of about 13.

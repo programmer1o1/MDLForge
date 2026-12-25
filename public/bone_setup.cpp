@@ -3844,7 +3844,7 @@ void DoQuatInterpBone(
 			float dot = fabs( QuaternionDotProduct( pProc->pTrigger( i )->trigger, src ) );
 			// FIXME: a fast acos should be acceptable
 			dot = clamp( dot, -1, 1 );
-			weight[i] = 1 - (2 * acos( dot ) * pProc->pTrigger( i )->inv_tolerance );
+			weight[i] = 1 - (2 * (float)acos( (double)dot ) * pProc->pTrigger( i )->inv_tolerance );
 			weight[i] = max( 0, weight[i] );
 			scale += weight[i];
 		}
@@ -3977,7 +3977,7 @@ void DoAimAtBone(
 	Vector axis;
 	CrossProduct( userAimVector, aimVector, axis );
 	VectorNormalizeFast( axis );
-	float angle( acosf( DotProduct( userAimVector, aimVector ) ) );
+	float angle( (float)acos( (double)DotProduct( userAimVector, aimVector ) ) );
 	Quaternion aimRotation;
 	AxisAngleQuaternion( axis, RAD2DEG( angle ), aimRotation );
 
@@ -4002,7 +4002,7 @@ void DoAimAtBone(
 		VectorSubtract( tmp_pParentUp, tmpV, pParentUp );
 		VectorNormalizeFast( pParentUp );
 
-		angle = acos( DotProduct( pUp, pParentUp ) );
+		angle = (float)acos( (double)DotProduct( pUp, pParentUp ) );
 		CrossProduct( pUp, pParentUp, axis );
 		VectorNormalizeFast( axis );
 		Quaternion upRotation;

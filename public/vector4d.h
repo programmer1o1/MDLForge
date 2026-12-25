@@ -19,7 +19,7 @@
 #include <stdlib.h>
 
 // For SSE
-#include <xmmintrin.h>
+#include "mathlib/sse_compat.h"
 
 // For vec_t, put this somewhere else?
 #include "basetypes.h"

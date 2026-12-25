@@ -108,7 +108,7 @@ public:
 private:
 	void Append( void *data, int size )
 	{
-		assert( m_pCurPos + size - m_pData < m_Size );
+		assert( m_pCurPos + size - m_pData <= m_Size );
 		memcpy( m_pCurPos, data, size );
 		m_pCurPos += size;
 	}

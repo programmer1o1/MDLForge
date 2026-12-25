@@ -215,6 +215,28 @@ Cosmetically different from Valve's output but studiomdl always overrides
 via the `$masscenter` QC keyword anyway. For the unit cube both
 approximations give `(0.5, 0.5, 0.5)`.
 
+### Rotation inertia
+
+Each convex stores its second moments about its own centroid (the mean of
+`x²`, `y²`, `z²`, integrated over tetrahedra). `RecomputeInertia` moves them
+to the shared center of mass, adding each hull's squared distance from it, and
+takes the volume-weighted average. A solid made of several hulls is far too
+easy to spin without that distance term.
+
+The three moments then become per-axis inertia as `sqrt(my² + mz²)`, not the
+textbook `my + mz`. That form comes from comparing output with shipped `.phy`
+files: of 25 reference solids, 21 agree to 0.1%. The other four are off by
+1-15%, in one second moment each, for a reason we have not found.
+
+### Surface deviation
+
+The byte next to the surface size (`max_deviation`) is the longest lever arm of
+any surface point about the mass center, measured in the plane of its triangle:
+`ceil(250 * max|r - (r·n)n| / upperLimitRadius)`. The engine uses it to bound how
+fast the surface moves when the solid spins. It must not be left at 0, which
+says that spinning never moves the surface. The formula reproduces all 126
+reference solids checked exactly.
+
 ### `CollideGetAABB`
 
 Takes origin + angles and returns a world-space AABB. Computed by
