@@ -36,7 +36,7 @@ On Apple Silicon Macs this builds a native arm64 `studiomdl`; Rosetta is not nee
 -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 ```
 
-The arm64 and x86_64 compilers write byte-identical models. That relies on three things: SSE intrinsics are reimplemented on NEON down to the bits of `rsqrtss` (`public/mathlib/sse_compat.h`), fused multiply-add is turned off (`-ffp-contract=off`), and trigonometry goes through the `double` functions, because Apple's `float` ones differ between CPUs.
+The arm64 and x86_64 compilers write byte-identical models. That relies on three things: nothing that reaches a model uses the approximate `rsqrtss`/`rcpss` instructions, which differ from CPU to CPU, fused multiply-add is turned off (`-ffp-contract=off`), and trigonometry goes through the `double` functions, because Apple's `float` ones differ between CPUs.
 
 ### CI
 

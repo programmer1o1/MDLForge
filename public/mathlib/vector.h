@@ -2206,15 +2206,14 @@ inline void AngularImpulseToQAngle( const AngularImpulse &impulse, QAngle &angle
 
 #if !defined( _X360 )
 
+// These two used the RSQRTSS and RCPSS estimates. Every CPU has its own estimate
+// (Rosetta's even depends on the macOS version), so models came out slightly
+// different from machine to machine. Square root and division are exact
+// everywhere.
 FORCEINLINE vec_t InvRSquared( float const *v )
 {
-#if defined( PLATFORM_INTEL ) || defined( PLATFORM_ARM )
-	float sqrlen = v[0]*v[0]+v[1]*v[1]+v[2]*v[2] + 1.0e-10f, result;
-	_mm_store_ss(&result, _mm_rcp_ss( _mm_max_ss( _mm_set_ss(1.0f), _mm_load_ss(&sqrlen) ) ));
-	return result;
-#else
-	return 1.f/fpmax(1.f, v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
-#endif
+	const float sqrlen = v[0]*v[0]+v[1]*v[1]+v[2]*v[2] + 1.0e-10f;
+	return 1.0f / ( sqrlen > 1.0f ? sqrlen : 1.0f );
 }
 
 FORCEINLINE vec_t InvRSquared( const Vector &v )
@@ -2222,35 +2221,15 @@ FORCEINLINE vec_t InvRSquared( const Vector &v )
 	return InvRSquared(&v.x);
 }
 
-#if defined( PLATFORM_INTEL ) || defined( PLATFORM_ARM )
-FORCEINLINE void _SSE_RSqrtInline( float a, float* out )
-{
-	__m128  xx = _mm_load_ss( &a );
-	__m128  xr = _mm_rsqrt_ss( xx );
-	__m128  xt;
-	xt = _mm_mul_ss( xr, xr );
-	xt = _mm_mul_ss( xt, xx );
-	xt = _mm_sub_ss( _mm_set_ss(3.f), xt );
-	xt = _mm_mul_ss( xt, _mm_set_ss(0.5f) );
-	xr = _mm_mul_ss( xr, xt );
-	_mm_store_ss( out, xr );
-}
-#endif
-
 // FIXME: Change this back to a #define once we get rid of the vec_t version
 FORCEINLINE float VectorNormalize( Vector& vec )
 {
-#if defined( PLATFORM_INTEL ) || defined( PLATFORM_ARM )
-	float sqrlen = vec.LengthSqr() + 1.0e-10f, invlen;
-	_SSE_RSqrtInline(sqrlen, &invlen);
+	const float sqrlen = vec.LengthSqr() + 1.0e-10f;
+	const float invlen = 1.0f / sqrtf( sqrlen );
 	vec.x *= invlen;
 	vec.y *= invlen;
 	vec.z *= invlen;
 	return sqrlen * invlen;
-#else
-	extern float (FASTCALL *pfVectorNormalize)(Vector& v);
-	return (*pfVectorNormalize)(vec);
-#endif
 }
 
 // FIXME: Obsolete version of VectorNormalize, once we remove all the friggin float*s

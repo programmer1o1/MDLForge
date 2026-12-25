@@ -25,59 +25,8 @@ typedef int32x4_t   __m128i;
 namespace sse_compat
 {
 
-inline uint32_t FloatBits( float f )     { uint32_t u; memcpy( &u, &f, sizeof( u ) ); return u; }
-inline float    BitsFloat( uint32_t u )  { float f; memcpy( &f, &u, sizeof( f ) ); return f; }
 inline uint32x4_t Bits( __m128 v )       { return vreinterpretq_u32_f32( v ); }
 inline __m128     Floats( uint32x4_t v ) { return vreinterpretq_f32_u32( v ); }
-
-// RSQRTSS and RCPSS are low-precision estimates, and VectorNormalize is built
-// on the first one, so its exact bits reach the compiled model. NEON's own
-// estimates are different numbers. Intel's are constant over runs of
-// 2^stepBits floats: the true result at the middle of the run, rounded to 12
-// mantissa bits. Compared with x86 code (under Rosetta) for every float.
-inline float RoundEstimate( double v )
-{
-	// Round once, straight from double: going through float first gets some
-	// near-halfway values wrong.
-	uint64_t u;
-	memcpy( &u, &v, sizeof( u ) );
-	u = ( u + ( 1ull << 39 ) ) & ~( ( 1ull << 40 ) - 1 );
-	memcpy( &v, &u, sizeof( v ) );
-	return (float)v;
-}
-
-inline float MidpointOfRun( float x, int stepBits )
-{
-	const uint32_t step = 1u << stepBits;
-	return BitsFloat( ( FloatBits( x ) & ~( step - 1 ) ) | ( step >> 1 ) );
-}
-
-inline float RSqrtEstimate( float x )
-{
-	const uint32_t magnitude = FloatBits( x ) & 0x7FFFFFFFu, sign = FloatBits( x ) & 0x80000000u;
-	if ( magnitude > 0x7F800000u )
-		return x + x;                                  // NaN
-	if ( magnitude < 0x00800000u )
-		return BitsFloat( sign | 0x7F800000u );        // zero and denormals
-	if ( sign )
-		return BitsFloat( 0xFFC00000u );
-	if ( magnitude == 0x7F800000u )
-		return 0.0f;
-	return RoundEstimate( 1.0 / sqrt( (double)MidpointOfRun( x, 13 ) ) );
-}
-
-inline float RcpEstimate( float x )
-{
-	const uint32_t magnitude = FloatBits( x ) & 0x7FFFFFFFu, sign = FloatBits( x ) & 0x80000000u;
-	if ( magnitude > 0x7F800000u )
-		return x + x;                                  // NaN
-	if ( magnitude < 0x00800000u )
-		return BitsFloat( sign | 0x7F800000u );        // zero and denormals
-	const double v = 1.0 / (double)MidpointOfRun( x, 12 );
-	if ( magnitude == 0x7F800000u || fabs( v ) < 1.17549435e-38 )
-		return BitsFloat( sign );                      // results never go denormal
-	return RoundEstimate( v );
-}
 
 } // namespace sse_compat
 
@@ -111,31 +60,14 @@ inline __m128 _mm_sqrt_ps( __m128 a )           { return vsqrtq_f32( a ); }
 inline __m128 _mm_min_ps( __m128 a, __m128 b )  { return vbslq_f32( vcltq_f32( a, b ), a, b ); }
 inline __m128 _mm_max_ps( __m128 a, __m128 b )  { return vbslq_f32( vcgtq_f32( a, b ), a, b ); }
 
-inline __m128 _mm_rsqrt_ps( __m128 a )
-{
-	float f[4];
-	vst1q_f32( f, a );
-	for ( float &v : f )
-		v = sse_compat::RSqrtEstimate( v );
-	return vld1q_f32( f );
-}
-
-inline __m128 _mm_rcp_ps( __m128 a )
-{
-	float f[4];
-	vst1q_f32( f, a );
-	for ( float &v : f )
-		v = sse_compat::RcpEstimate( v );
-	return vld1q_f32( f );
-}
+// Low-precision estimates on x86, different on every CPU. Nothing that reaches a
+// compiled model may use them, so exact results are fine here.
+inline __m128 _mm_rsqrt_ps( __m128 a )          { return vdivq_f32( vdupq_n_f32( 1.0f ), vsqrtq_f32( a ) ); }
+inline __m128 _mm_rcp_ps( __m128 a )            { return vdivq_f32( vdupq_n_f32( 1.0f ), a ); }
 
 // The _ss forms work on the first float and pass the rest of `a` through.
-inline __m128 _mm_sub_ss( __m128 a, __m128 b )  { return vsetq_lane_f32( vgetq_lane_f32( a, 0 ) - vgetq_lane_f32( b, 0 ), a, 0 ); }
-inline __m128 _mm_mul_ss( __m128 a, __m128 b )  { return vsetq_lane_f32( vgetq_lane_f32( a, 0 ) * vgetq_lane_f32( b, 0 ), a, 0 ); }
 inline __m128 _mm_min_ss( __m128 a, __m128 b )  { return vsetq_lane_f32( vgetq_lane_f32( _mm_min_ps( a, b ), 0 ), a, 0 ); }
 inline __m128 _mm_max_ss( __m128 a, __m128 b )  { return vsetq_lane_f32( vgetq_lane_f32( _mm_max_ps( a, b ), 0 ), a, 0 ); }
-inline __m128 _mm_rsqrt_ss( __m128 a )          { return vsetq_lane_f32( sse_compat::RSqrtEstimate( vgetq_lane_f32( a, 0 ) ), a, 0 ); }
-inline __m128 _mm_rcp_ss( __m128 a )            { return vsetq_lane_f32( sse_compat::RcpEstimate( vgetq_lane_f32( a, 0 ) ), a, 0 ); }
 
 // ---- Conversion and scalar compare ------------------------------------------
 
